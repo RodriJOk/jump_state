@@ -1,16 +1,71 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
-import React from 'react';
-import { useColorScheme } from 'react-native';
+﻿import { Slot, useRouter, useSegments } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, View, useColorScheme } from 'react-native';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { LanguageProvider } from '@/contexts/language-context';
+import { Colors } from '@/constants/theme';
+import { storage } from '@/utils/storage';
 
-export default function TabLayout() {
+const PUBLIC_ROUTES = new Set(['login', 'register', 'forgot-password']);
+
+export default function RootLayout() {
+  const router = useRouter();
+  const segments = useSegments();
   const colorScheme = useColorScheme();
+  const colors = Colors[colorScheme === 'unspecified' ? 'light' : colorScheme];
+
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSignedIn, setIsSignedIn] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      console.log('[LAYOUT] Verificando autenticacion...');
+      try {
+        const token = await storage.getToken();
+        console.log('[LAYOUT] Token:', token ? 'encontrado' : 'no encontrado');
+        setIsSignedIn(!!token);
+      } catch (error) {
+        console.error('[LAYOUT] Error:', error);
+        setIsSignedIn(false);
+      } finally {
+        setIsLoading(false);
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (isLoading) return;
+
+    const currentRoute = segments[0] as string | undefined;
+    const onPublicRoute = PUBLIC_ROUTES.has(currentRoute ?? '');
+
+    console.log('[LAYOUT] Auth resuelto:', { isSignedIn, currentRoute });
+
+    if (!isSignedIn && !onPublicRoute) {
+      console.log('[LAYOUT] Redirigiendo a /login');
+      router.replace('/login');
+    }
+  }, [isLoading, isSignedIn]);
+
+  if (isLoading) {
+    return (
+      <LanguageProvider>
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: colors.background,
+            justifyContent: 'center',
+            alignItems: 'center',
+          }}>
+          <ActivityIndicator size="large" color="#00d4ff" />
+        </View>
+      </LanguageProvider>
+    );
+  }
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <LanguageProvider>
+      <Slot />
+    </LanguageProvider>
   );
 }

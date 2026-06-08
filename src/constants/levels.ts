@@ -29,7 +29,7 @@ export interface LevelConfig {
 // 'S' = Spike (pincho)
 // 'SS' = Doble spike
 // 'P' = Slot/Platform (plataforma flotante a 2 bloques de altura)
-// '-' = Espacio vacío (sin obstáculos)
+// '-' = Espacio libre (piso continuo, sin obstáculos)
 
 export const LEVELS: LevelConfig[] = [
   {

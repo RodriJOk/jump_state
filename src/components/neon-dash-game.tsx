@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
@@ -14,7 +15,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LEVELS, getDifficultyColor, getDifficultyEmoji } from '../constants/levels';
-import { Language, translations } from '../constants/translations';
+import { useLanguage } from '@/contexts/language-context';
+import { usePremium } from '@/contexts/premium-context';
+import { showInterstitialAd } from '@/services/ads';
+import { getDifficultyLabel, translations } from '../constants/translations';
 import { styles } from './neon-dash-game.styles';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -84,8 +88,6 @@ export function NeonDashGame() {
   const [currentLevelIndex, setCurrentLevelIndex] = useState(0);
   const activeLevel = LEVELS[currentLevelIndex];
   
-  const [showOnboarding, setShowOnboarding] = useState(false); // Cambiado a false para pruebas directas
-  const [onboardingStep, setOnboardingStep] = useState(0);
   const [gameStarted, setGameStarted] = useState(false);
   const [gameOver, setGameOver] = useState(false);
   const [score, setScore] = useState(0); // Solo para UI, se actualiza cada 5 puntos
@@ -95,9 +97,29 @@ export function NeonDashGame() {
   const [currentMode, setCurrentMode] = useState<GameMode>('cube');
   const [attempt, setAttempt] = useState(0);
   const [showControls, setShowControls] = useState(true);
-  const [language, setLanguage] = useState<Language>('es');
+  const { language } = useLanguage();
+  const { isPremium } = usePremium();
   const [visibleObjects, setVisibleObjects] = useState<GameObject[]>([]); // Solo objetos visibles
 
+  // Log al montar el componente
+  useEffect(() => {
+    console.log('🎮 NeonDashGame montado');
+    return () => {
+      console.log('🎮 NeonDashGame desmontado');
+    };
+  }, []);
+
+  // Log cuando cambia de pantalla
+  useEffect(() => {
+    console.log(`📍 Pantalla actual: ${currentScreen}`);
+  }, [currentScreen]);
+
+  // Log cuando cambia de nivel
+  useEffect(() => {
+    console.log(`📊 Nivel seleccionado: ${activeLevel.name} (ID: ${activeLevel.id})`);
+  }, [currentLevelIndex]);
+
+  // Log cuando cambia de idioma
   // Refs de Estado Físico síncronos (Evitan congelamientos a 60fps)
   const playerX = useRef(SCREEN_WIDTH * 0.2);
   const playerYRaw = useRef(0);
@@ -118,6 +140,7 @@ export function NeonDashGame() {
   // OPTIMIZACIÓN: Score en ref para evitar re-renders
   const scoreRef = useRef(0);
   const lastScoreUpdate = useRef(0);
+  const lastLogTime = useRef(Date.now());
 
   // OPTIMIZACIÓN: Pool fijo de partículas (6 partículas reutilizables)
   const particlePool = useRef(
@@ -137,63 +160,23 @@ export function NeonDashGame() {
   const backgroundScroll = useRef(new Animated.Value(0)).current;
   const gameOverOpacity = useRef(new Animated.Value(0)).current;
   const gameOverScale = useRef(new Animated.Value(0.8)).current;
-  const onboardingOpacity = useRef(new Animated.Value(1)).current;
-  const onboardingSlideAnim = useRef(new Animated.Value(0)).current;
-  
   // OPTIMIZACIÓN: Offset de cámara animado nativamente para mover todo el mapa
   const cameraOffsetXAnimated = useRef(new Animated.Value(0)).current;
-
-  const onboardingSlides = [
-    { icon: '🎮', titleKey: 'onboardingTitle1', descKey: 'onboardingDesc1' },
-    { icon: '👆', titleKey: 'onboardingTitle2', descKey: 'onboardingDesc2' },
-    { icon: '🔺', titleKey: 'onboardingTitle3', descKey: 'onboardingDesc3' },
-    { icon: '🏆', titleKey: 'onboardingTitle4', descKey: 'onboardingDesc4' },
-  ];
-
-  const nextOnboardingStep = () => {
-    if (onboardingStep < onboardingSlides.length - 1) {
-      Animated.sequence([
-        Animated.timing(onboardingSlideAnim, {
-          toValue: -50,
-          duration: 150,
-          useNativeDriver: true,
-        }),
-        Animated.timing(onboardingSlideAnim, {
-          toValue: 0,
-          duration: 0,
-          useNativeDriver: true,
-        }),
-        Animated.spring(onboardingSlideAnim, {
-          toValue: 0,
-          tension: 80,
-          friction: 8,
-          useNativeDriver: true,
-        }),
-      ]).start();
-      setOnboardingStep(prev => prev + 1);
-    } else {
-      finishOnboarding();
-    }
-  };
-
-  const skipOnboarding = () => {
-    finishOnboarding();
-  };
-
-  const finishOnboarding = () => {
-    Animated.timing(onboardingOpacity, {
-      toValue: 0,
-      duration: 300,
-      useNativeDriver: true,
-    }).start(() => {
-      setShowOnboarding(false);
-    });
-  };
 
   const generateLevel = () => {
     const objects: GameObject[] = [];
     const level = activeLevel;
     let currentX = 0;
+
+    const addFloorBlock = (x: number) => {
+      objects.push({
+        x,
+        y: SCREEN_HEIGHT - GROUND_HEIGHT,
+        width: BLOCK_SIZE,
+        height: BLOCK_SIZE,
+        type: 'block',
+      });
+    };
 
     // Procesar el mapa del nivel carácter por carácter
     for (let i = 0; i < level.map.length; i++) {
@@ -201,13 +184,7 @@ export function NeonDashGame() {
       
       switch (tile) {
         case 'B': // Block (piso normal)
-          objects.push({
-            x: currentX,
-            y: SCREEN_HEIGHT - GROUND_HEIGHT,
-            width: BLOCK_SIZE,
-            height: BLOCK_SIZE,
-            type: 'block',
-          });
+          addFloorBlock(currentX);
           currentX += BLOCK_SIZE;
           break;
           
@@ -234,14 +211,7 @@ export function NeonDashGame() {
           break;
           
         case 'S': // Spike (pincho)
-          // Primero el bloque base
-          objects.push({
-            x: currentX,
-            y: SCREEN_HEIGHT - GROUND_HEIGHT,
-            width: BLOCK_SIZE,
-            height: BLOCK_SIZE,
-            type: 'block',
-          });
+          addFloorBlock(currentX);
           // Luego el spike encima
           objects.push({
             x: currentX,
@@ -254,14 +224,7 @@ export function NeonDashGame() {
           break;
           
         case 'SS': // Doble spike
-          // Bloque base
-          objects.push({
-            x: currentX,
-            y: SCREEN_HEIGHT - GROUND_HEIGHT,
-            width: BLOCK_SIZE,
-            height: BLOCK_SIZE,
-            type: 'block',
-          });
+          addFloorBlock(currentX);
           // Dos spikes juntos
           objects.push({
             x: currentX,
@@ -291,19 +254,13 @@ export function NeonDashGame() {
           currentX += BLOCK_SIZE;
           break;
           
-        case '-': // Espacio vacío (sin obstáculos ni piso)
+        case '-': // Espacio libre (piso continuo, sin obstáculos)
+          addFloorBlock(currentX);
           currentX += BLOCK_SIZE;
           break;
           
         default:
-          // Si no reconoce el carácter, poner un bloque por defecto
-          objects.push({
-            x: currentX,
-            y: SCREEN_HEIGHT - GROUND_HEIGHT,
-            width: BLOCK_SIZE,
-            height: BLOCK_SIZE,
-            type: 'block',
-          });
+          addFloorBlock(currentX);
           currentX += BLOCK_SIZE;
       }
     }
@@ -358,10 +315,15 @@ export function NeonDashGame() {
   };
 
   const handlePress = () => {
-    if (!gameStarted) { startGame(); return; }
+    if (!gameStarted) { 
+      console.log('🎮 Comenzando juego...');
+      startGame(); 
+      return; 
+    }
     if (gameOver) return;
 
     isPressing.current = true;
+    console.log(`👆 Salto - Modo: ${currentMode}, En tierra: ${isOnGround.current}`);
 
     switch (currentMode) {
       case 'cube':
@@ -404,6 +366,8 @@ export function NeonDashGame() {
   const handleRelease = () => { isPressing.current = false; };
 
   const startGame = () => {
+    console.log(`🎮 Iniciando juego - Nivel: ${activeLevel.name}, Modo: ${activeLevel.mode}, Velocidad: ${activeLevel.speed}`);
+    
     setCurrentScreen('JUGANDO');
     setGameStarted(true);
     setGameOver(false);
@@ -436,6 +400,8 @@ export function NeonDashGame() {
   };
 
   const winGame = () => {
+    console.log(`✅ ¡VICTORIA! - Nivel: ${activeLevel.name}, Puntuación: ${scoreRef.current}, Intentos: ${attempt}`);
+    
     gameOverRef.current = true;
     if (animationFrameId.current) cancelAnimationFrame(animationFrameId.current);
     setGameStarted(false);
@@ -447,6 +413,7 @@ export function NeonDashGame() {
 
     // Verificar y actualizar mejor puntuación
     if (finalScore > bestScore) {
+      console.log(`🏆 NUEVO RÉCORD: ${finalScore}m (anterior: ${bestScore}m)`);
       setBestScore(finalScore);
       setNewRecord(true);
     } else {
@@ -467,6 +434,8 @@ export function NeonDashGame() {
   };
 
   const die = () => {
+    console.log(`❌ GAME OVER - Nivel: ${activeLevel.name}, Puntuación: ${scoreRef.current}, Intentos: ${attempt}`);
+    
     gameOverRef.current = true;
     if (animationFrameId.current) cancelAnimationFrame(animationFrameId.current);
     setGameOver(true);
@@ -479,6 +448,7 @@ export function NeonDashGame() {
 
     // Verificar y actualizar mejor puntuación (solo en modo normal)
     if (!practiceMode && finalScore > bestScore) {
+      console.log(`🏆 NUEVO RÉCORD: ${finalScore}m (anterior: ${bestScore}m)`);
       setBestScore(finalScore);
       setNewRecord(true);
       // TODO: Aquí se enviará al endpoint cuando esté disponible
@@ -492,16 +462,22 @@ export function NeonDashGame() {
     ]).start();
 
     if (Platform.OS !== 'web') Vibration.vibrate([0, 80, 40, 80]);
+
+    if (!isPremium) {
+      showInterstitialAd();
+    }
   };
 
   // Navegación de pantallas
   const goToLevelSelection = () => {
+    console.log('📋 Ir a selección de nivel');
     setCurrentScreen('SELECCION_NIVEL');
     gameOverOpacity.setValue(0);
     gameOverScale.setValue(0.8);
   };
 
   const goToMenu = () => {
+    console.log('🏠 Volver al menú principal');
     setCurrentScreen('MENU_PRINCIPAL');
     gameOverOpacity.setValue(0);
     gameOverScale.setValue(0.8);
@@ -510,6 +486,7 @@ export function NeonDashGame() {
   };
 
   const selectLevel = (index: number) => {
+    console.log(`🎯 Seleccionado nivel ${LEVELS[index].name} (índice: ${index})`);
     setCurrentLevelIndex(index);
     setAttempt(0);
     startGame();
@@ -517,10 +494,12 @@ export function NeonDashGame() {
 
   const nextLevel = () => {
     if (currentLevelIndex < LEVELS.length - 1) {
+      console.log(`⏭️  Siguiente nivel: ${LEVELS[currentLevelIndex + 1].name}`);
       setCurrentLevelIndex(prev => prev + 1);
       setAttempt(0);
       startGame();
     } else {
+      console.log(`🏁 ¡Todos los niveles completados!`);
       // Si completó todos los niveles, volver al menú
       goToMenu();
     }
@@ -680,6 +659,11 @@ export function NeonDashGame() {
           if (scoreRef.current - lastScoreUpdate.current >= 5) {
             setScore(scoreRef.current);
             lastScoreUpdate.current = scoreRef.current;
+            
+            // Log cada 50 puntos
+            if (scoreRef.current % 50 === 0) {
+              console.log(`📊 Puntuación: ${scoreRef.current}m - Velocidad: ${Math.round(currentSpeed.current)}px/s`);
+            }
           }
         }
         continue;
@@ -728,94 +712,6 @@ export function NeonDashGame() {
 
   const t = translations[language];
 
-  // Renderizar Onboarding
-  if (showOnboarding) {
-    const currentSlide = onboardingSlides[onboardingStep];
-    return (
-      <SafeAreaView style={styles.container} edges={['left', 'right']}>
-        <StatusBar hidden />
-        
-        {/* Fondo del Onboarding */}
-        <ImageBackground 
-          source={require('../../assets/images/background.png')}
-          style={styles.background}
-          resizeMode="cover"
-        >
-          <View style={styles.backgroundOverlay} />
-        </ImageBackground>
-
-        <Animated.View style={[styles.onboardingContainer, { opacity: onboardingOpacity }]}>
-          {/* Botón Skip */}
-          <TouchableOpacity style={styles.skipButton} onPress={skipOnboarding}>
-            <Text style={styles.skipButtonText}>{t.skip}</Text>
-          </TouchableOpacity>
-
-          {/* Contenido del Slide */}
-          <Animated.View 
-            style={[
-              styles.onboardingContent,
-              {
-                transform: [
-                  { translateX: onboardingSlideAnim },
-                  { 
-                    scale: onboardingSlideAnim.interpolate({
-                      inputRange: [-50, 0],
-                      outputRange: [0.95, 1],
-                    })
-                  },
-                ],
-                opacity: onboardingSlideAnim.interpolate({
-                  inputRange: [-50, 0],
-                  outputRange: [0.5, 1],
-                }),
-              },
-            ]}
-          >
-            <Text style={styles.onboardingIcon}>{currentSlide.icon}</Text>
-            <Text style={styles.onboardingTitle}>{(t as any)[currentSlide.titleKey]}</Text>
-            <Text style={styles.onboardingDesc}>{(t as any)[currentSlide.descKey]}</Text>
-          </Animated.View>
-
-          {/* Indicadores de Progreso */}
-          <View style={styles.dotsContainer}>
-            {onboardingSlides.map((_, index) => (
-              <View
-                key={index}
-                style={[
-                  styles.dot,
-                  index === onboardingStep && styles.dotActive,
-                ]}
-              />
-            ))}
-          </View>
-
-          {/* Botón Siguiente */}
-          <TouchableOpacity style={styles.onboardingButton} onPress={nextOnboardingStep}>
-            <Text style={styles.onboardingButtonText}>
-              {onboardingStep === onboardingSlides.length - 1 ? t.getStarted : t.next}
-            </Text>
-          </TouchableOpacity>
-
-          {/* Selector de idioma en onboarding */}
-          <View style={styles.onboardingLanguageSelector}>
-            <TouchableOpacity 
-              style={[styles.langButtonSmall, language === 'es' && styles.langButtonSmallActive]}
-              onPress={() => setLanguage('es')}
-            >
-              <Text style={[styles.langButtonSmallText, language === 'es' && styles.langButtonTextActive]}>ES</Text>
-            </TouchableOpacity>
-            <TouchableOpacity 
-              style={[styles.langButtonSmall, language === 'en' && styles.langButtonSmallActive]}
-              onPress={() => setLanguage('en')}
-            >
-              <Text style={[styles.langButtonSmallText, language === 'en' && styles.langButtonTextActive]}>EN</Text>
-            </TouchableOpacity>
-          </View>
-        </Animated.View>
-      </SafeAreaView>
-    );
-  }
-
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: activeLevel.theme.backgroundColor }]} edges={['left', 'right']}>
       <StatusBar hidden />
@@ -823,16 +719,23 @@ export function NeonDashGame() {
       {/* MENU PRINCIPAL */}
       {currentScreen === 'MENU_PRINCIPAL' && (
         <View style={styles.overlay}>
+          <View style={styles.menuIconContainer}>
+            <Image
+              source={require('../../assets/images/icon.png')}
+              style={styles.menuIcon}
+              contentFit="contain"
+            />
+          </View>
           <Text style={[styles.title, { color: activeLevel.theme.neonColor, textShadowColor: activeLevel.theme.neonColor }]}>
-            NEON DASH
+            {t.gameTitle}
           </Text>
-          <Text style={styles.subtitle}>Geometry Clone</Text>
+          <Text style={styles.subtitle}>{t.gameSubtitle}</Text>
           
           <TouchableOpacity 
             style={[styles.startButton, { borderColor: activeLevel.theme.neonColor }]} 
             onPress={goToLevelSelection}
           >
-            <Text style={[styles.startButtonText, { color: activeLevel.theme.neonColor == '#00FFD1' ? '#000' : activeLevel.theme.neonColor }]}>
+            <Text style={styles.startButtonText}>
               🎮 {t.start}
             </Text>
           </TouchableOpacity>
@@ -844,31 +747,6 @@ export function NeonDashGame() {
             </View>
           )}
 
-          <TouchableOpacity 
-            style={[styles.button, styles.buttonSecondary]} 
-            onPress={() => setShowOnboarding(true)}
-          >
-            <Text style={styles.buttonText}>⚙️ Tutorial</Text>
-          </TouchableOpacity>
-
-          {/* Selector de idioma */}
-          <View style={styles.languageSelector}>
-            <Text style={styles.languageTitle}>{t.language}</Text>
-            <View style={styles.languageButtons}>
-              <TouchableOpacity 
-                style={[styles.langButton, language === 'es' && styles.langButtonActive]}
-                onPress={() => setLanguage('es')}
-              >
-                <Text style={[styles.langButtonText, language === 'es' && styles.langButtonTextActive]}>ES</Text>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={[styles.langButton, language === 'en' && styles.langButtonActive]}
-                onPress={() => setLanguage('en')}
-              >
-                <Text style={[styles.langButtonText, language === 'en' && styles.langButtonTextActive]}>EN</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
         </View>
       )}
 
@@ -876,7 +754,7 @@ export function NeonDashGame() {
       {currentScreen === 'SELECCION_NIVEL' && (
         <View style={styles.overlay}>
           <Text style={[styles.title, { fontSize: 32, marginBottom: 10, color: activeLevel.theme.neonColor, textShadowColor: activeLevel.theme.neonColor }]}>
-            📋 Selecciona Nivel
+            📋 {t.selectLevel}
           </Text>
           
           <ScrollView style={{ width: '90%', maxHeight: '70%' }} contentContainerStyle={{ paddingVertical: 20 }}>
@@ -904,10 +782,10 @@ export function NeonDashGame() {
                     {level.name}
                   </Text>
                   <Text style={{ color: getDifficultyColor(level.difficulty), fontSize: 16, fontWeight: 'bold' }}>
-                    {getDifficultyEmoji(level.difficulty)} {level.difficulty.toUpperCase()}
+                    {getDifficultyEmoji(level.difficulty)} {getDifficultyLabel(level.difficulty, language).toUpperCase()}
                   </Text>
                   <Text style={{ color: '#888', fontSize: 14, marginTop: 5 }}>
-                    ⚡ Velocidad: {level.speed} | 📏 {level.lengthInBlocks} bloques
+                    ⚡ {t.speed}: {level.speed} | 📏 {level.lengthInBlocks} {t.blocks}
                   </Text>
                 </View>
                 <Text style={{ fontSize: 40 }}>▶️</Text>
@@ -919,7 +797,7 @@ export function NeonDashGame() {
             style={[styles.button, styles.buttonSecondary, { marginTop: 20 }]} 
             onPress={goToMenu}
           >
-            <Text style={styles.buttonText}>⬅️ Volver</Text>
+            <Text style={styles.buttonText}>⬅️ {t.back}</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -997,11 +875,19 @@ export function NeonDashGame() {
               }
               if (obj.type === 'gap') {
                 return (
-                  <View 
-                    key={`${obj.x}-${index}`} 
-                    style={[styles.gap, { left: obj.x, top: obj.y, width: obj.width, height: obj.height }]}>
-                    <View style={[styles.gapWarning, { backgroundColor: activeLevel.theme.spikeColor }]} />
-                  </View>
+                  <View
+                    key={`${obj.x}-${index}`}
+                    style={[
+                      styles.gap,
+                      {
+                        left: obj.x,
+                        top: obj.y,
+                        width: obj.width,
+                        height: obj.height,
+                        backgroundColor: activeLevel.theme.spikeColor,
+                      },
+                    ]}
+                  />
                 );
               }
               if (obj.type === 'slot') {
@@ -1102,45 +988,45 @@ export function NeonDashGame() {
         >
           <Text style={{ fontSize: 72, marginBottom: 10 }}>🏆</Text>
           <Text style={[styles.title, { fontSize: 36, color: '#FFD700', textShadowColor: '#FFD700' }]}>
-            ¡NIVEL COMPLETADO!
+            {t.levelComplete}
           </Text>
           <Text style={[styles.subtitle, { fontSize: 24, marginTop: 10, color: activeLevel.theme.neonColor }]}>
             {activeLevel.name}
           </Text>
           
           {newRecord && (
-            <Text style={styles.newRecordText}>🎉 ¡NUEVO RÉCORD!</Text>
+            <Text style={styles.newRecordText}>🎉 {t.newRecordCelebration}</Text>
           )}
           
           <Text style={styles.finalScore}>{t.distance}: {score}m</Text>
-          <Text style={styles.finalScore}>{t.attempt}s: {attempt}</Text>
+          <Text style={styles.finalScore}>{t.attempt}: {attempt}</Text>
           
           {currentLevelIndex < LEVELS.length - 1 ? (
             <TouchableOpacity style={styles.button} onPress={nextLevel}>
-              <Text style={styles.buttonText}>▶️ Siguiente Nivel</Text>
+              <Text style={styles.buttonText}>▶️ {t.nextLevel}</Text>
             </TouchableOpacity>
           ) : (
-            <Text style={{ color: '#FFD700', fontSize: 20, fontWeight: 'bold', marginVertical: 20 }}>
-              🎊 ¡COMPLETASTE TODOS LOS NIVELES! 🎊
+            <Text style={{ color: '#FFD700', fontSize: 20, fontWeight: 'bold', marginVertical: 20, textAlign: 'center' }}>
+              🎊 {t.allLevelsComplete} 🎊
             </Text>
           )}
           
           <TouchableOpacity style={styles.button} onPress={restart}>
-            <Text style={styles.buttonText}>🔄 Reintentar</Text>
+            <Text style={styles.buttonText}>🔄 {t.tryAgain}</Text>
           </TouchableOpacity>
           
           <TouchableOpacity 
             style={[styles.button, styles.buttonSecondary]} 
             onPress={goToLevelSelection}
           >
-            <Text style={styles.buttonText}>📋 Seleccionar Nivel</Text>
+            <Text style={styles.buttonText}>📋 {t.selectLevelBtn}</Text>
           </TouchableOpacity>
           
           <TouchableOpacity 
             style={[styles.button, styles.buttonSecondary]} 
             onPress={goToMenu}
           >
-            <Text style={styles.buttonText}>🏠 Menú</Text>
+            <Text style={styles.buttonText}>🏠 {t.menu}</Text>
           </TouchableOpacity>
         </Animated.View>
       )}
@@ -1161,7 +1047,7 @@ export function NeonDashGame() {
             <Text style={styles.newRecordText}>{t.newRecord}</Text>
           )}
           <Text style={styles.finalScore}>{t.distance}: {score}m</Text>
-          <Text style={styles.finalScore}>{t.attempt}s: {attempt}</Text>
+          <Text style={styles.finalScore}>{t.attempt}: {attempt}</Text>
           
           <TouchableOpacity style={styles.button} onPress={restart}>
             <Text style={styles.buttonText}>🔄 {t.tryAgain}</Text>
@@ -1171,7 +1057,7 @@ export function NeonDashGame() {
             style={[styles.button, styles.buttonSecondary]} 
             onPress={goToLevelSelection}
           >
-            <Text style={styles.buttonText}>📋 Seleccionar Nivel</Text>
+            <Text style={styles.buttonText}>📋 {t.selectLevelBtn}</Text>
           </TouchableOpacity>
           
           <TouchableOpacity 
