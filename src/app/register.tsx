@@ -118,9 +118,7 @@ export default function RegisterScreen() {
   };
 
   return (
-    <AuthScreenLayout
-      title="Crear Cuenta"
-      subtitle="Completa el formulario para registrarte">
+    <AuthScreenLayout subtitle="Completa el formulario para registrarte">
       <View style={authStyles.inputContainer}>
         <Text style={authStyles.label}>Nombre</Text>
         <TextInput

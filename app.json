@@ -8,9 +8,11 @@
     "scheme": "game",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.rodrigo-juarez.jumpstate"
     },
     "android": {
+      "package": "com.rodrigo_juarez.jumpstate",
       "adaptiveIcon": {
         "backgroundColor": "#000000",
         "foregroundImage": "./assets/images/icon.png",
@@ -43,6 +45,11 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "c81a2ce3-2575-44c5-af44-1cfa2548f1fb"
+      }
     }
   }
 }

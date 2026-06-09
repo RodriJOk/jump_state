@@ -726,11 +726,8 @@ export function NeonDashGame() {
               contentFit="contain"
             />
           </View>
-          <Text style={[styles.title, { color: activeLevel.theme.neonColor, textShadowColor: activeLevel.theme.neonColor }]}>
-            {t.gameTitle}
-          </Text>
-          <Text style={styles.subtitle}>{t.gameSubtitle}</Text>
-          
+          <Text style={styles.subtitle}>{t.gameSlogan}</Text>
+
           <TouchableOpacity 
             style={[styles.startButton, { borderColor: activeLevel.theme.neonColor }]} 
             onPress={goToLevelSelection}

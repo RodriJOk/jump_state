@@ -11,7 +11,7 @@ import {
 import { authStyles } from '@/styles/auth.styles';
 
 type AuthScreenLayoutProps = {
-  title: string;
+  title?: string;
   subtitle: string;
   children: React.ReactNode;
 };
@@ -31,7 +31,7 @@ export function AuthScreenLayout({ title, subtitle, children }: AuthScreenLayout
             contentFit="contain"
           />
         </View>
-        <Text style={authStyles.title}>{title}</Text>
+        {title ? <Text style={authStyles.title}>{title}</Text> : null}
         <Text style={authStyles.subtitle}>{subtitle}</Text>
         <View style={authStyles.formCard}>{children}</View>
       </ScrollView>

@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 
 import { ScreenWithAds } from '@/components/screen-with-ads';
+import { unlinkRevenueCatOnLogout } from '@/contexts/premium-context';
 import { Colors } from '@/constants/theme';
 import { getUserProgress, getUserScores, type UserProgress, type UserScores } from '@/services/api';
 import { storage } from '@/utils/storage';
@@ -63,6 +64,7 @@ export default function ProfileScreen() {
       
       // Si el token es inválido, redirigir al login
       if (err.status === 401) {
+        await unlinkRevenueCatOnLogout();
         await storage.logout();
         router.replace('/login');
       }
@@ -92,6 +94,7 @@ export default function ProfileScreen() {
           text: 'Cerrar Sesión',
           style: 'destructive',
           onPress: async () => {
+            await unlinkRevenueCatOnLogout();
             await storage.logout();
             router.replace('/login');
           },

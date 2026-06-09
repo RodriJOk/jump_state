@@ -24,7 +24,15 @@ export default function SettingsScreen() {
   const scheme = useColorScheme();
   const colors = Colors[scheme === 'unspecified' ? 'light' : scheme];
   const { language, setLanguage } = useLanguage();
-  const { isPremium, subscribe } = usePremium();
+  const {
+    isPremium,
+    plans,
+    plansLoading,
+    purchasingPlan,
+    isRestoring,
+    purchasePlan,
+    restore,
+  } = usePremium();
   const t = translations[language];
 
   const [userName, setUserName] = useState('');
@@ -103,9 +111,61 @@ export default function SettingsScreen() {
           </View>
 
           {!isPremium && (
-            <Pressable style={styles.premiumButton} onPress={subscribe}>
-              <Text style={styles.premiumButtonText}>{t.premiumSubscribe}</Text>
-            </Pressable>
+            <>
+              <Text style={styles.premiumChoosePlan}>{t.premiumChoosePlan}</Text>
+
+              {plansLoading ? (
+                <View style={styles.plansLoading}>
+                  <ActivityIndicator color="#FFD700" />
+                  <Text style={styles.plansLoadingText}>{t.premiumLoadingPlans}</Text>
+                </View>
+              ) : (
+                <View style={styles.planRow}>
+                  {(['monthly', 'annual'] as const).map((planType) => {
+                    const plan = plans.find((entry) => entry.plan === planType);
+                    const isPurchasing = purchasingPlan === planType;
+                    const isDisabled = purchasingPlan !== null || isRestoring || !plan;
+
+                    return (
+                      <Pressable
+                        key={planType}
+                        style={[
+                          styles.planCard,
+                          planType === 'annual' && styles.planCardAnnual,
+                          isDisabled && styles.planCardDisabled,
+                        ]}
+                        onPress={() => purchasePlan(planType)}
+                        disabled={isDisabled}>
+                        {planType === 'annual' && (
+                          <Text style={styles.planBadge}>{t.premiumBestValue}</Text>
+                        )}
+                        <Text style={styles.planLabel}>
+                          {planType === 'monthly' ? t.premiumMonthly : t.premiumAnnual}
+                        </Text>
+                        <Text style={styles.planPrice}>
+                          {isPurchasing ? '...' : plan?.priceString ?? '—'}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
+
+              {!plansLoading && plans.length === 0 && (
+                <Text style={styles.premiumNoPlans}>{t.premiumNoPlans}</Text>
+              )}
+
+              <Pressable
+                style={styles.restoreButton}
+                onPress={restore}
+                disabled={purchasingPlan !== null || isRestoring}>
+                {isRestoring ? (
+                  <ActivityIndicator color="#00d4ff" size="small" />
+                ) : (
+                  <Text style={styles.restoreButtonText}>{t.premiumRestore}</Text>
+                )}
+              </Pressable>
+            </>
           )}
         </View>
       </View>
@@ -356,16 +416,84 @@ const styles = StyleSheet.create({
     color: '#B8B8CC',
     lineHeight: 18,
   },
-  premiumButton: {
+  premiumChoosePlan: {
     marginTop: 16,
-    backgroundColor: '#FFD700',
-    paddingVertical: 14,
-    borderRadius: 10,
+    marginBottom: 10,
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#FFD700',
+    textAlign: 'center',
+  },
+  plansLoading: {
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 16,
+  },
+  plansLoadingText: {
+    color: '#B8B8CC',
+    fontSize: 13,
+  },
+  planRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  planCard: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+    borderWidth: 2,
+    borderColor: 'rgba(255, 215, 0, 0.45)',
+    borderRadius: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    position: 'relative',
+  },
+  planCardAnnual: {
+    borderColor: '#FFD700',
+    backgroundColor: 'rgba(255, 215, 0, 0.12)',
+  },
+  planCardDisabled: {
+    opacity: 0.55,
+  },
+  planBadge: {
+    position: 'absolute',
+    top: -10,
+    backgroundColor: '#FF0080',
+    color: '#FFF',
+    fontSize: 10,
+    fontWeight: '900',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  planLabel: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+    marginBottom: 6,
+    marginTop: 4,
+  },
+  planPrice: {
+    color: '#FFD700',
+    fontSize: 18,
+    fontWeight: '900',
+  },
+  premiumNoPlans: {
+    marginTop: 10,
+    color: '#B8B8CC',
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: 'center',
+  },
+  restoreButton: {
+    marginTop: 14,
+    paddingVertical: 10,
     alignItems: 'center',
   },
-  premiumButtonText: {
-    color: '#000',
-    fontSize: 16,
-    fontWeight: '900',
+  restoreButtonText: {
+    color: '#00d4ff',
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

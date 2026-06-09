@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 
 import { AuthScreenLayout } from '@/components/auth-screen-layout';
+import { linkRevenueCatAfterLogin } from '@/contexts/premium-context';
 import { formatAuthorizationHeader, loginUser, type LoginData } from '@/services/api';
 import { authStyles } from '@/styles/auth.styles';
 import { storage } from '@/utils/storage';
@@ -94,6 +95,12 @@ export default function LoginScreen() {
         userId: response.user.id,
       });
 
+      try {
+        await linkRevenueCatAfterLogin(response.user.id);
+      } catch (rcError) {
+        console.warn('[LOGIN] RevenueCat link error:', rcError);
+      }
+
       console.log('[LOGIN] Navegando a pantalla principal');
       const routerStartTime = performance.now();
       router.replace('/');
@@ -144,9 +151,7 @@ export default function LoginScreen() {
   };
 
   return (
-    <AuthScreenLayout
-      title="Iniciar Sesión"
-      subtitle="Ingresa tus credenciales para continuar">
+    <AuthScreenLayout subtitle="Ingresa tus credenciales para continuar">
       <View style={authStyles.inputContainer}>
         <Text style={authStyles.label}>Correo Electrónico</Text>
         <TextInput
