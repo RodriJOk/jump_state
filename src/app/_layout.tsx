@@ -4,6 +4,7 @@ import { ActivityIndicator, View, useColorScheme } from 'react-native';
 
 import { LanguageProvider } from '@/contexts/language-context';
 import { Colors } from '@/constants/theme';
+import { allowsDeferredLogin, isMainAppRoute } from '@/utils/auth-policy';
 import { storage } from '@/utils/storage';
 
 const PUBLIC_ROUTES = new Set(['login', 'register', 'forgot-password']);
@@ -42,10 +43,14 @@ export default function RootLayout() {
     console.log('[LAYOUT] Auth resuelto:', { isSignedIn, currentRoute });
 
     if (!isSignedIn && !onPublicRoute) {
+      if (allowsDeferredLogin() && isMainAppRoute(currentRoute)) {
+        console.log('[LAYOUT] iOS: acceso invitado al menú principal');
+        return;
+      }
       console.log('[LAYOUT] Redirigiendo a /login');
       router.replace('/login');
     }
-  }, [isLoading, isSignedIn]);
+  }, [isLoading, isSignedIn, segments, router]);
 
   if (isLoading) {
     return (

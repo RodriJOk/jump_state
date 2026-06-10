@@ -109,6 +109,15 @@ function findPackage(
   return packages.find((pkg) => pkg.packageType === fallbackType);
 }
 
+function resolveActiveOffering(
+  offerings: Awaited<ReturnType<typeof Purchases.getOfferings>>
+) {
+  if (REVENUECAT_OFFERING_ID && offerings.all[REVENUECAT_OFFERING_ID]) {
+    return offerings.all[REVENUECAT_OFFERING_ID];
+  }
+  return offerings.current ?? null;
+}
+
 export async function fetchSubscriptionPlans(): Promise<PlanOffering[]> {
   if (!configured) {
     offeringsCache = [];
@@ -117,15 +126,16 @@ export async function fetchSubscriptionPlans(): Promise<PlanOffering[]> {
 
   try {
     const offerings = await Purchases.getOfferings();
-    const current = offerings.current;
-    if (!current) {
+    const activeOffering = resolveActiveOffering(offerings);
+    if (!activeOffering) {
+      console.warn('[REVENUECAT] Offering no encontrado:', REVENUECAT_OFFERING_ID);
       offeringsCache = [];
       return [];
     }
 
     const plans: PlanOffering[] = [];
 
-    const monthly = findPackage(current.availablePackages, 'monthly');
+    const monthly = findPackage(activeOffering.availablePackages, 'monthly');
     if (monthly) {
       plans.push({
         plan: 'monthly',
@@ -135,7 +145,7 @@ export async function fetchSubscriptionPlans(): Promise<PlanOffering[]> {
       });
     }
 
-    const annual = findPackage(current.availablePackages, 'annual');
+    const annual = findPackage(activeOffering.availablePackages, 'annual');
     if (annual) {
       plans.push({
         plan: 'annual',

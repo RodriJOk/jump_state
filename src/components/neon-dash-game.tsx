@@ -1,5 +1,6 @@
 import { Image } from 'expo-image';
-import React, { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Dimensions,
@@ -18,6 +19,8 @@ import { LEVELS, getDifficultyColor, getDifficultyEmoji } from '../constants/lev
 import { useLanguage } from '@/contexts/language-context';
 import { usePremium } from '@/contexts/premium-context';
 import { showInterstitialAd } from '@/services/ads';
+import { allowsDeferredLogin } from '@/utils/auth-policy';
+import { storage } from '@/utils/storage';
 import { getDifficultyLabel, translations } from '../constants/translations';
 import { styles } from './neon-dash-game.styles';
 
@@ -83,6 +86,8 @@ const GameHUD = React.memo(({ score, attempt, bestScore, attemptText, bestScoreT
 ));
 
 export function NeonDashGame() {
+  const router = useRouter();
+
   // Estados de navegación y nivel
   const [currentScreen, setCurrentScreen] = useState<GameScreen>('MENU_PRINCIPAL');
   const [currentLevelIndex, setCurrentLevelIndex] = useState(0);
@@ -314,10 +319,20 @@ export function NeonDashGame() {
     });
   };
 
+  const ensureAuthForPlay = useCallback(async (): Promise<boolean> => {
+    if (!allowsDeferredLogin()) return true;
+    const token = await storage.getToken();
+    if (token) return true;
+    router.push('/login');
+    return false;
+  }, [router]);
+
   const handlePress = () => {
     if (!gameStarted) { 
       console.log('🎮 Comenzando juego...');
-      startGame(); 
+      void ensureAuthForPlay().then((ok) => {
+        if (ok) startGame();
+      });
       return; 
     }
     if (gameOver) return;
@@ -365,7 +380,9 @@ export function NeonDashGame() {
 
   const handleRelease = () => { isPressing.current = false; };
 
-  const startGame = () => {
+  const startGame = async () => {
+    if (!(await ensureAuthForPlay())) return;
+
     console.log(`🎮 Iniciando juego - Nivel: ${activeLevel.name}, Modo: ${activeLevel.mode}, Velocidad: ${activeLevel.speed}`);
     
     setCurrentScreen('JUGANDO');
@@ -469,7 +486,9 @@ export function NeonDashGame() {
   };
 
   // Navegación de pantallas
-  const goToLevelSelection = () => {
+  const goToLevelSelection = async () => {
+    if (!(await ensureAuthForPlay())) return;
+
     console.log('📋 Ir a selección de nivel');
     setCurrentScreen('SELECCION_NIVEL');
     gameOverOpacity.setValue(0);
@@ -485,19 +504,21 @@ export function NeonDashGame() {
     gameOverRef.current = false;
   };
 
-  const selectLevel = (index: number) => {
+  const selectLevel = async (index: number) => {
+    if (!(await ensureAuthForPlay())) return;
+
     console.log(`🎯 Seleccionado nivel ${LEVELS[index].name} (índice: ${index})`);
     setCurrentLevelIndex(index);
     setAttempt(0);
-    startGame();
+    await startGame();
   };
 
-  const nextLevel = () => {
+  const nextLevel = async () => {
     if (currentLevelIndex < LEVELS.length - 1) {
       console.log(`⏭️  Siguiente nivel: ${LEVELS[currentLevelIndex + 1].name}`);
       setCurrentLevelIndex(prev => prev + 1);
       setAttempt(0);
-      startGame();
+      await startGame();
     } else {
       console.log(`🏁 ¡Todos los niveles completados!`);
       // Si completó todos los niveles, volver al menú

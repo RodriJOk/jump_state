@@ -17,6 +17,7 @@ import { ScreenWithAds } from '@/components/screen-with-ads';
 import { unlinkRevenueCatOnLogout } from '@/contexts/premium-context';
 import { Colors } from '@/constants/theme';
 import { getUserProgress, getUserScores, type UserProgress, type UserScores } from '@/services/api';
+import { allowsDeferredLogin } from '@/utils/auth-policy';
 import { storage } from '@/utils/storage';
 
 export default function ProfileScreen() {
@@ -31,6 +32,7 @@ export default function ProfileScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string>('');
+  const [isGuestSession, setIsGuestSession] = useState(false);
 
   const loadUserData = async () => {
     const user = await storage.getUser();
@@ -47,9 +49,17 @@ export default function ProfileScreen() {
     try {
       const token = await storage.getToken();
       if (!token) {
+        if (allowsDeferredLogin()) {
+          setIsGuestSession(true);
+          setProgress(null);
+          setScores(null);
+          return;
+        }
         router.replace('/login');
         return;
       }
+
+      setIsGuestSession(false);
 
       const [progressData, scoresData] = await Promise.all([
         getUserProgress(token),
@@ -124,6 +134,26 @@ export default function ProfileScreen() {
           </Text>
         </View>
       </View>
+    );
+  }
+
+  if (isGuestSession && allowsDeferredLogin()) {
+    return (
+      <ScreenWithAds>
+        <View style={[styles.container, styles.centerContent, { backgroundColor: colors.background }]}>
+          <Text style={[styles.sectionTitle, { color: colors.text, textAlign: 'center', marginBottom: 12 }]}>
+            👤 Perfil
+          </Text>
+          <Text style={[styles.loadingText, { color: colors.textSecondary, textAlign: 'center', paddingHorizontal: 32 }]}>
+            Inicia sesión para ver tu perfil y guardar tu progreso.
+          </Text>
+          <Pressable
+            style={[styles.logoutButton, { backgroundColor: '#00d4ff', marginTop: 24, minWidth: 200 }]}
+            onPress={() => router.push('/login')}>
+            <Text style={[styles.logoutButtonText, { color: '#000' }]}>Iniciar sesión</Text>
+          </Pressable>
+        </View>
+      </ScreenWithAds>
     );
   }
 

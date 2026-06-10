@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { openBrowserAsync, WebBrowserPresentationStyle } from 'expo-web-browser';
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
@@ -15,9 +16,17 @@ import { useFocusEffect } from '@react-navigation/native';
 import { ScreenWithAds } from '@/components/screen-with-ads';
 import { useLanguage } from '@/contexts/language-context';
 import { usePremium } from '@/contexts/premium-context';
+import { APPLE_STANDARD_EULA_URL, PRIVACY_POLICY_URL } from '@/constants/legal';
 import { Colors } from '@/constants/theme';
 import { translations } from '@/constants/translations';
+import { allowsDeferredLogin } from '@/utils/auth-policy';
 import { storage } from '@/utils/storage';
+
+async function openLegalLink(url: string) {
+  await openBrowserAsync(url, {
+    presentationStyle: WebBrowserPresentationStyle.AUTOMATIC,
+  });
+}
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -39,16 +48,25 @@ export default function SettingsScreen() {
   const [userEmail, setUserEmail] = useState('');
   const [userId, setUserId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isGuestSession, setIsGuestSession] = useState(false);
 
   const loadUserInfo = useCallback(async () => {
     setLoading(true);
     try {
       const token = await storage.getToken();
       if (!token) {
+        if (allowsDeferredLogin()) {
+          setIsGuestSession(true);
+          setUserName('');
+          setUserEmail('');
+          setUserId(null);
+          return;
+        }
         router.replace('/login');
         return;
       }
 
+      setIsGuestSession(false);
       const user = await storage.getUser();
       if (user) {
         setUserName(`${user.name} ${user.surname}`.trim());
@@ -167,6 +185,21 @@ export default function SettingsScreen() {
               </Pressable>
             </>
           )}
+
+          {Platform.OS === 'ios' && (
+            <View style={styles.legalLinks}>
+              <Pressable
+                style={styles.legalLinkButton}
+                onPress={() => openLegalLink(APPLE_STANDARD_EULA_URL)}>
+                <Text style={styles.legalLinkText}>{t.premiumTermsOfUse}</Text>
+              </Pressable>
+              <Pressable
+                style={styles.legalLinkButton}
+                onPress={() => openLegalLink(PRIVACY_POLICY_URL)}>
+                <Text style={styles.legalLinkText}>{t.premiumPrivacyPolicy}</Text>
+              </Pressable>
+            </View>
+          )}
         </View>
       </View>
 
@@ -186,13 +219,21 @@ export default function SettingsScreen() {
             </View>
             <View style={styles.avatarInfo}>
               <Text style={[styles.userName, { color: colors.text }]} numberOfLines={1}>
-                {userName || t.notAvailable}
+                {isGuestSession ? t.guestUser : userName || t.notAvailable}
               </Text>
               <Text style={[styles.userEmail, { color: colors.textSecondary }]} numberOfLines={1}>
-                {userEmail || t.notAvailable}
+                {isGuestSession ? t.guestUserDesc : userEmail || t.notAvailable}
               </Text>
             </View>
           </View>
+
+          {isGuestSession && allowsDeferredLogin() && (
+            <Pressable
+              style={styles.guestLoginButton}
+              onPress={() => router.push('/login')}>
+              <Text style={styles.guestLoginButtonText}>{t.guestLoginButton}</Text>
+            </Pressable>
+          )}
 
           <View style={styles.divider} />
 
@@ -495,5 +536,36 @@ const styles = StyleSheet.create({
     color: '#00d4ff',
     fontSize: 14,
     fontWeight: '700',
+  },
+  legalLinks: {
+    marginTop: 16,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.1)',
+    gap: 10,
+  },
+  legalLinkButton: {
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  legalLinkText: {
+    color: '#00d4ff',
+    fontSize: 14,
+    fontWeight: '600',
+    textDecorationLine: 'underline',
+  },
+  guestLoginButton: {
+    marginBottom: 14,
+    backgroundColor: 'rgba(0, 212, 255, 0.15)',
+    borderWidth: 2,
+    borderColor: '#00d4ff',
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  guestLoginButtonText: {
+    color: '#00d4ff',
+    fontSize: 15,
+    fontWeight: '800',
   },
 });
